@@ -2,6 +2,7 @@ import os
 import re
 import subprocess
 from openai import OpenAI
+import ollama
 from termcolor import colored
 from dotenv import load_dotenv
 
@@ -11,12 +12,34 @@ load_dotenv()
 AUTO_RETRY_ERRORS = True  
 MAX_RETRIES = 3  
 
-# Initialize OpenAI client
-client = OpenAI(
-    base_url="https://openrouter.ai/api/v1",
-    api_key=os.getenv("OPENROUTER_API_KEY")
-)
-MODEL = "deepseek/deepseek-chat:free"
+# ===== Select provider =====
+# Set PROVIDER in .env to "openai", "openrouter", or "ollama"
+PROVIDER = os.getenv("PROVIDER", "ollama").lower()
+
+if PROVIDER == "openai":
+    api_key = os.getenv("OPENAI_API_KEY_ENV")
+    base_url = "https://api.openai.com/v1"
+    client = OpenAI(api_key=api_key, base_url=base_url)
+    if not client.api_key:
+        print(colored("Error: OpenAI API Key is not set.", "red"))
+        exit(1)
+    MODEL = os.getenv("MODEL", "gpt-4")
+elif PROVIDER == "openrouter":
+    api_key = os.getenv("OPENROUTER_API_KEY")
+    base_url = "https://openrouter.ai/api/v1"
+    client = OpenAI(api_key=api_key, base_url=base_url)
+    if not client.api_key:
+        print(colored("Error: OpenRouter API Key is not set.", "red"))
+        exit(1)
+    MODEL = os.getenv("MODEL", "deepseek/deepseek-chat:free")
+elif PROVIDER == "ollama":
+    # Ollama runs locally, no API key needed
+    OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
+    MODEL = os.getenv("MODEL", "llama3.2")
+    client = None  # We'll use the ollama library directly
+else:
+    print(colored(f"Error: Unsupported PROVIDER '{PROVIDER}'", "red"))
+    exit(1)
 
 def sanitize_command(command):
     """
@@ -78,22 +101,33 @@ def run_command(commands):
 
 def interact_with_chatgpt(messages):
     """
-    Sends the conversation history to the OpenAI API and gets the next response.
+    Sends the conversation history to the AI API and gets the next response.
     """
     try:
-        response = client.chat.completions.create(
-            model=MODEL,
-            messages=messages,
-            temperature=0,
-        )
-        return response.choices[0].message.content.strip()
+        if PROVIDER == "ollama":
+            # Use Ollama library for local models
+            response = ollama.chat(
+                model=MODEL,
+                messages=messages,
+            )
+            return response['message']['content'].strip()
+        else:
+            # Use OpenAI-compatible API for OpenAI and OpenRouter
+            response = client.chat.completions.create(
+                model=MODEL,
+                messages=messages,
+                temperature=0,
+            )
+            return response.choices[0].message.content.strip()
     except Exception as e:
-        print(colored(f"Error calling OpenAI API: {e}", "red", attrs=["bold"]))
+        print(colored(f"Error calling AI API: {e}", "red", attrs=["bold"]))
         return None
 
 def main():
     print(colored("Welcome to your AI-powered CLI companion!", "green", attrs=["bold"]))
     print(colored("Type 'quit' or 'exit' to stop.", "yellow"))
+    print(colored(f"Provider: {PROVIDER}", "cyan"))
+    print(colored(f"Using model: {MODEL}", "cyan"))
     print(colored(f"Automatic Error Handling: {'Enabled' if AUTO_RETRY_ERRORS else 'Disabled'}", "cyan"))
 
     # Start with an initial system message

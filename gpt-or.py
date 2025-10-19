@@ -1,5 +1,6 @@
 import os
 from openai import OpenAI
+import ollama
 from dotenv import load_dotenv
 from termcolor import colored
 import readline  # For command history navigation
@@ -10,30 +11,33 @@ import sys  # For program termination
 load_dotenv()
 
 # ===== Select provider =====
-# Set PROVIDER in .env to "openai" or "openrouter"
-PROVIDER = os.getenv("PROVIDER", "openai").lower()
+# Set PROVIDER in .env to "openai", "openrouter", or "ollama"
+PROVIDER = os.getenv("PROVIDER", "ollama").lower()
 
 if PROVIDER == "openai":
     api_key = os.getenv("OPENAI_API_KEY_ENV")
     base_url = "https://api.openai.com/v1"
+    client = OpenAI(api_key=api_key, base_url=base_url)
+    if not client.api_key:
+        print(colored("Error: OpenAI API Key is not set.", "red"))
+        sys.exit(1)
+    MODEL = os.getenv("MODEL", "gpt-4")
 elif PROVIDER == "openrouter":
     api_key = os.getenv("OPENROUTER_API_KEY")
     base_url = "https://openrouter.ai/api/v1"
+    client = OpenAI(api_key=api_key, base_url=base_url)
+    if not client.api_key:
+        print(colored("Error: OpenRouter API Key is not set.", "red"))
+        sys.exit(1)
+    MODEL = os.getenv("MODEL", "deepseek/deepseek-chat")
+elif PROVIDER == "ollama":
+    # Ollama runs locally, no API key needed
+    OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
+    MODEL = os.getenv("MODEL", "llama3.2")
+    client = None  # We'll use the ollama library directly
 else:
     print(colored(f"Error: Unsupported PROVIDER '{PROVIDER}'", "red"))
     sys.exit(1)
-
-# Initialize client
-client = OpenAI(api_key=api_key, base_url=base_url)
-if not client.api_key:
-    print(colored("Error: API Key is not set.", "red"))
-    sys.exit(1)
-
-# ===== Choose model =====
-# For OpenAI
-# MODEL = "gpt-4o-mini"
-# For OpenRouter (example with DeepSeek)
-MODEL = os.getenv("MODEL", "deepseek/deepseek-chat")
 
 # Flag to handle termination
 terminate_request = False
@@ -84,24 +88,43 @@ def chat_with_streaming():
 
         try:
             print(colored("\nAssistant: ", "cyan"), end="", flush=True)
-            stream = client.chat.completions.create(
-                model=MODEL,
-                messages=conversation,
-                stream=True,
-            )
             response_content = ""
             streaming_active = True
-
-            for chunk in stream:
-                if terminate_request:
-                    terminate_request = False
-                    streaming_active = False
-                    print(colored("\nRequest terminated by user.", "yellow"))
-                    break
-                content = getattr(chunk.choices[0].delta, "content", None)
-                if content:
-                    print(colored(content, "cyan"), end="", flush=True)
-                    response_content += content
+            
+            if PROVIDER == "ollama":
+                # Use Ollama library for local models
+                stream = ollama.chat(
+                    model=MODEL,
+                    messages=conversation,
+                    stream=True,
+                )
+                for chunk in stream:
+                    if terminate_request:
+                        terminate_request = False
+                        streaming_active = False
+                        print(colored("\nRequest terminated by user.", "yellow"))
+                        break
+                    content = chunk.get('message', {}).get('content', '')
+                    if content:
+                        print(colored(content, "cyan"), end="", flush=True)
+                        response_content += content
+            else:
+                # Use OpenAI-compatible API for OpenAI and OpenRouter
+                stream = client.chat.completions.create(
+                    model=MODEL,
+                    messages=conversation,
+                    stream=True,
+                )
+                for chunk in stream:
+                    if terminate_request:
+                        terminate_request = False
+                        streaming_active = False
+                        print(colored("\nRequest terminated by user.", "yellow"))
+                        break
+                    content = getattr(chunk.choices[0].delta, "content", None)
+                    if content:
+                        print(colored(content, "cyan"), end="", flush=True)
+                        response_content += content
 
             print()
             streaming_active = False
@@ -111,6 +134,7 @@ def chat_with_streaming():
 
         except Exception as e:
             print(colored(f"Error: {e}", "red"))
+            streaming_active = False
 
 
 if __name__ == "__main__":

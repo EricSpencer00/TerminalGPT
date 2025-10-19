@@ -2,10 +2,11 @@ import os
 import subprocess
 import sys
 from PyQt6.QtWidgets import (
-    QApplication, QWidget, QVBoxLayout, QLabel, QLineEdit, QPushButton, QTextEdit
+    QApplication, QWidget, QVBoxLayout, QLabel, QLineEdit, QPushButton, QTextEdit, QComboBox
 )
 from PyQt6.QtCore import Qt
 from openai import OpenAI
+import ollama
 from termcolor import colored
 from dotenv import load_dotenv
 
@@ -15,7 +16,10 @@ load_dotenv()
 AUTO_RETRY_ERRORS = True  
 MAX_RETRIES = 3  
 
-MODEL = "deepseek/deepseek-chat:free"
+# ===== Select provider =====
+# Set PROVIDER in .env to "openai", "openrouter", or "ollama"
+PROVIDER = os.getenv("PROVIDER", "ollama").lower()
+MODEL = os.getenv("MODEL", "llama3.2")
 
 def start_terminal():
     """Launches the app in a new terminal window."""
@@ -33,16 +37,28 @@ class CLIApp(QWidget):
 
     def initUI(self):
         self.setWindowTitle("AI-Powered CLI Companion")
-        self.setGeometry(100, 100, 500, 400)
+        self.setGeometry(100, 100, 500, 500)
 
         layout = QVBoxLayout()
 
-        # Label and Input for OpenAI API Key
-        self.api_key_label = QLabel("Enter OpenAI API Key:")
+        # Provider Selection
+        self.provider_label = QLabel("Select Provider:")
+        layout.addWidget(self.provider_label)
+        self.provider_combo = QComboBox()
+        self.provider_combo.addItems(["ollama", "openai", "openrouter"])
+        self.provider_combo.setCurrentText(PROVIDER)
+        self.provider_combo.currentTextChanged.connect(self.on_provider_changed)
+        layout.addWidget(self.provider_combo)
+
+        # Label and Input for API Key (hidden for Ollama)
+        self.api_key_label = QLabel("Enter API Key:")
         layout.addWidget(self.api_key_label)
         self.api_key_input = QLineEdit()
         self.api_key_input.setEchoMode(QLineEdit.EchoMode.Password)
         layout.addWidget(self.api_key_input)
+        
+        # Update visibility based on initial provider
+        self.on_provider_changed(PROVIDER)
 
         # Start Terminal Button
         self.terminal_button = QPushButton("Launch Terminal")
@@ -65,12 +81,36 @@ class CLIApp(QWidget):
 
         self.setLayout(layout)
 
+    def on_provider_changed(self, provider):
+        """Update UI based on selected provider."""
+        if provider == "ollama":
+            self.api_key_label.hide()
+            self.api_key_input.hide()
+        else:
+            self.api_key_label.show()
+            self.api_key_input.show()
+            if provider == "openai":
+                self.api_key_label.setText("Enter OpenAI API Key:")
+            elif provider == "openrouter":
+                self.api_key_label.setText("Enter OpenRouter API Key:")
+
     def launch_terminal(self):
-        os.environ['OPENROUTER_API_KEY'] = self.api_key_input.text()
+        provider = self.provider_combo.currentText()
+        os.environ['PROVIDER'] = provider
+        if provider == "openai":
+            os.environ['OPENAI_API_KEY_ENV'] = self.api_key_input.text()
+        elif provider == "openrouter":
+            os.environ['OPENROUTER_API_KEY'] = self.api_key_input.text()
         start_terminal()
 
     def run_command(self):
-        os.environ['OPENROUTER_API_KEY'] = self.api_key_input.text()
+        provider = self.provider_combo.currentText()
+        os.environ['PROVIDER'] = provider
+        if provider == "openai":
+            os.environ['OPENAI_API_KEY_ENV'] = self.api_key_input.text()
+        elif provider == "openrouter":
+            os.environ['OPENROUTER_API_KEY'] = self.api_key_input.text()
+            
         user_request = self.command_input.text()
         if user_request.strip():
             messages = [
@@ -93,26 +133,45 @@ class CLIApp(QWidget):
                 )},
                 {"role": "user", "content": user_request}
             ]
-            response = self.get_ai_command(messages)
+            response = self.get_ai_command(messages, provider)
             if response:
                 commands = self.sanitize_command(response)
                 if commands:
                     output, errors = self.execute_command(commands)
                     self.output_area.setText(f"Output:\n{output}\nErrors:\n{errors}")
 
-    def get_ai_command(self, messages):
-        """Interacts with OpenAI to generate a shell command."""
+    def get_ai_command(self, messages, provider):
+        """Interacts with AI to generate a shell command."""
         try:
-            client = OpenAI(
-                base_url="https://openrouter.ai/api/v1",
-                api_key=os.getenv("OPENROUTER_API_KEY")
-            )
-            response = client.chat.completions.create(
-                model=MODEL,
-                messages=messages,
-                temperature=0,
-            )
-            return response.choices[0].message.content.strip()
+            if provider == "ollama":
+                # Use Ollama library for local models
+                response = ollama.chat(
+                    model=MODEL,
+                    messages=messages,
+                )
+                return response['message']['content'].strip()
+            elif provider == "openai":
+                client = OpenAI(
+                    base_url="https://api.openai.com/v1",
+                    api_key=os.getenv("OPENAI_API_KEY_ENV")
+                )
+                response = client.chat.completions.create(
+                    model=MODEL,
+                    messages=messages,
+                    temperature=0,
+                )
+                return response.choices[0].message.content.strip()
+            elif provider == "openrouter":
+                client = OpenAI(
+                    base_url="https://openrouter.ai/api/v1",
+                    api_key=os.getenv("OPENROUTER_API_KEY")
+                )
+                response = client.chat.completions.create(
+                    model=MODEL,
+                    messages=messages,
+                    temperature=0,
+                )
+                return response.choices[0].message.content.strip()
         except Exception as e:
             return f"Error: {e}"
 
