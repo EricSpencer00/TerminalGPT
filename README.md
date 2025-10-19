@@ -282,6 +282,48 @@ TerminalGPT/
 └── README.md            # This documentation file
 ```
 
+## Packaging and Publishing to PyPI
+
+This project can be packaged and published to PyPI. We use a modern `pyproject.toml` (PEP 517/621) and setuptools.
+
+Build and test locally:
+
+```bash
+# create and activate a venv
+python3 -m venv venv
+source venv/bin/activate
+
+# install build tools
+pip install --upgrade build twine
+
+# build sdist and wheel
+python -m build
+
+# run basic install locally to test
+pip install dist/terminalgpt-0.1.0-py3-none-any.whl
+
+# test installed commands
+terminalgpt --help
+terminalgpt-exe --help
+terminalgpt-gui --help
+```
+
+Publish to Test PyPI (recommended first):
+
+```bash
+twine upload --repository testpypi dist/*
+```
+
+Publish to PyPI:
+
+```bash
+twine upload dist/*
+```
+
+Notes:
+- The GUI dependency (`PyQt6`) is optional and grouped under `terminalgpt[gui]`.
+- Make sure to update `pyproject.toml` version before publishing.
+
 ## License
 
 This project is open-source and available for modification and distribution. See the [LICENSE](LICENSE) file for details.

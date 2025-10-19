@@ -1,3 +1,4 @@
+# Placeholder spec removed in favor of pip packaging. This file is intentionally blank.
 # -*- mode: python ; coding: utf-8 -*-
 
 

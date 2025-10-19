@@ -1,0 +1,4 @@
+[console_scripts]
+terminalgpt = terminalgpt_cli:chat
+terminalgpt-exe = terminalgpt_cli:shell_assistant
+terminalgpt-gui = terminalgpt_cli:gui

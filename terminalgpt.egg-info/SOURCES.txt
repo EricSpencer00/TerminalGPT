@@ -1,0 +1,17 @@
+.env.example
+LICENSE
+MANIFEST.in
+README.md
+pyproject.toml
+setup.py
+terminalgpt/__init__.py
+terminalgpt/exe.py
+terminalgpt/gpt.py
+terminalgpt/gpt_or.py
+terminalgpt/terminal.py
+terminalgpt.egg-info/PKG-INFO
+terminalgpt.egg-info/SOURCES.txt
+terminalgpt.egg-info/dependency_links.txt
+terminalgpt.egg-info/entry_points.txt
+terminalgpt.egg-info/requires.txt
+terminalgpt.egg-info/top_level.txt

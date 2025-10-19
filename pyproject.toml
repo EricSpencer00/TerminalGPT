@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel", "build"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "terminalgpt"
+version = "0.1.0"
+description = "TerminalGPT — terminal and GUI tools for interacting with local and remote LLMs (Ollama, OpenAI, OpenRouter)."
+readme = "README.md"
+requires-python = ">=3.8"
+license = { file = "LICENSE" }
+authors = [ { name = "Eric Spencer" } ]
+
+dependencies = [
+  "openai==1.65.2",
+  "ollama==0.4.5",
+  "requests==2.32.3",
+  "python-dotenv==1.0.1",
+  "termcolor==2.5.0"
+]
+
+[project.optional-dependencies]
+gui = ["PyQt6==6.8.1"]
+
+[project.scripts]
+terminalgpt = "terminalgpt_cli:chat"
+terminalgpt-exe = "terminalgpt_cli:shell_assistant"
+terminalgpt-gui = "terminalgpt_cli:gui"
+
+[tool.setuptools]
+# package discovery is automatic; top-level single-file modules are included via
+# sdist manifest. Avoid using 'pymodules' here to remain compatible with
+# validate tooling.
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["terminalgpt*"]

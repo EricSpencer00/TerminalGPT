@@ -1,0 +1,5 @@
+include README.md
+include LICENSE
+include .env.example
+# Include all .py files under the terminalgpt package
+recursive-include terminalgpt *.py
