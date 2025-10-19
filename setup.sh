@@ -88,36 +88,83 @@ case $provider_choice in
         echo "✅ Ollama is installed"
         echo ""
         
-        # Start Ollama service
-        echo "Starting Ollama service..."
-        ollama serve > /dev/null 2>&1 &
-        sleep 2
-        
-        # Ask which model to use
-        echo "Available models:"
-        echo "1. llama3.2 (recommended, ~2GB)"
-        echo "2. llama3.1 (larger, ~5GB)"
-        echo "3. mistral (fast, ~4GB)"
-        echo "4. codellama (coding-focused, ~4GB)"
-        echo ""
-        read -p "Select model (1-4): " model_choice
-        
-        case $model_choice in
-            1) MODEL="llama3.2" ;;
-            2) MODEL="llama3.1" ;;
-            3) MODEL="mistral" ;;
-            4) MODEL="codellama" ;;
-            *) MODEL="llama3.2" ;;
-        esac
-        
-        echo ""
-        echo "📥 Downloading model: $MODEL"
-        echo "This may take a few minutes..."
-        ollama pull $MODEL
-        
-        # Update .env file
-        sed -i '' "s/PROVIDER=.*/PROVIDER=ollama/" .env
-        sed -i '' "s/MODEL=.*/MODEL=$MODEL/" .env
+        # Start Ollama service (background) if not running
+        echo "Starting Ollama service (if not already running)..."
+        if ! pgrep -f "ollama serve" > /dev/null 2>&1; then
+            ollama serve > /dev/null 2>&1 &
+            sleep 2
+        fi
+
+        # Discover locally available Ollama models
+        echo "Detecting local Ollama models..."
+        tmpf="$(mktemp)"
+        # Try a few possible CLI commands and capture both stdout and stderr to a temp file
+        if ollama list > "$tmpf" 2>&1; then :; elif ollama ls > "$tmpf" 2>&1; then :; elif ollama models > "$tmpf" 2>&1; then :; fi
+
+        # Filter out noisy lines (like 'grep: invalid character range') and parse model tokens
+        models=()
+        while IFS= read -r line; do
+            # strip CRs
+            line="${line%$'\r'}"
+            # ignore empty lines and grep errors
+            if [ -z "$line" ] || [[ "$line" =~ ^grep: ]] || [[ "$line" =~ invalid[[:space:]]character[[:space:]]range ]]; then
+                continue
+            fi
+            token="$(echo "$line" | awk '{print $1}')"
+            # Skip header-like tokens (e.g. NAME, MODEL, ID)
+            token_upper="$(echo "$token" | tr '[:lower:]' '[:upper:]')"
+            if [[ "$token_upper" =~ ^(NAME|MODEL|ID|DESCRIPTION|IMAGE|VERSION)$ ]]; then
+                continue
+            fi
+            if [[ "$token" =~ ^[A-Za-z0-9._/:-]+$ ]]; then
+                models+=("$token")
+            fi
+        done < "$tmpf"
+        rm -f "$tmpf"
+
+        if [ ${#models[@]} -eq 0 ]; then
+            echo "No local Ollama models found."
+            read -p "Would you like to pull the recommended model 'llama3.2'? (y/n): " pull_default
+            if [ "$pull_default" = "y" ]; then
+                MODEL="llama3.2"
+                echo "Pulling $MODEL (may take several minutes)..."
+                ollama pull "$MODEL"
+                if [ $? -ne 0 ]; then
+                    echo "Failed to pull $MODEL. Please try manually."
+                else
+                    echo "Model pulled: $MODEL"
+                    models+=("$MODEL")
+                fi
+            else
+                echo "You can pull a model later with: ollama pull <model>"
+                MODEL="llama3.2"
+            fi
+        else
+            echo "Found the following local models:"
+            i=1
+            for m in "${models[@]}"; do
+                echo "$i) $m"
+                i=$((i+1))
+            done
+            read -p "Select model by number (default 1): " sel
+            sel=${sel:-1}
+            idx=$((sel-1))
+            if [ $idx -ge 0 ] && [ $idx -lt ${#models[@]} ]; then
+                MODEL="${models[$idx]}"
+            else
+                MODEL="${models[0]}"
+            fi
+        fi
+
+        # Update .env file (portable sed for macOS and Linux)
+        if sed --version >/dev/null 2>&1; then
+            sed -i "s/PROVIDER=.*/PROVIDER=ollama/" .env
+            sed -i "s/MODEL=.*/MODEL=$MODEL/" .env
+        else
+            # macOS sed fallback
+            sed -i '' "s/PROVIDER=.*/PROVIDER=ollama/" .env
+            sed -i '' "s/MODEL=.*/MODEL=$MODEL/" .env
+        fi
         
         echo ""
         echo "✅ Ollama setup complete!"

@@ -35,6 +35,26 @@ elif PROVIDER == "ollama":
     OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
     MODEL = os.getenv("MODEL", "llama3.2")
     client = None  # We'll use the ollama library directly
+    # Try to validate MODEL against local Ollama models and pick a fallback if necessary
+    try:
+        available = []
+        if hasattr(ollama, "list_models"):
+            available = [m.get("name") if isinstance(m, dict) else str(m) for m in ollama.list_models()]
+        elif hasattr(ollama, "models"):
+            available = [m.get("name") if isinstance(m, dict) else str(m) for m in ollama.models()]
+        else:
+            out = os.popen('ollama list 2>/dev/null || ollama ls 2>/dev/null || ollama models 2>/dev/null').read()
+            for line in out.splitlines():
+                token = line.strip().split()[0] if line.strip() else ""
+                if token and token.upper() not in ("NAME","MODEL","ID","DESCRIPTION"):
+                    available.append(token)
+    except Exception:
+        available = []
+
+    SELECTED_MODEL = MODEL
+    if available and MODEL not in available:
+        SELECTED_MODEL = available[0]
+        print(colored(f"Warning: model '{MODEL}' not found locally; switching to '{SELECTED_MODEL}'", "yellow"))
 else:
     print(colored(f"Error: Unsupported PROVIDER '{PROVIDER}'", "red"))
     sys.exit(1)
@@ -60,7 +80,9 @@ def chat_with_streaming():
     print(colored("Welcome to terminalGPT!", "green", attrs=["bold"]))
     print(colored("Type 'exit' to quit.", "yellow"))
     print(colored(f"Provider: {PROVIDER}", "cyan"))
-    print(colored(f"Using model: {MODEL}", "cyan"))
+    # Prefer SELECTED_MODEL when present (validated), otherwise MODEL
+    display_model = globals().get("SELECTED_MODEL", MODEL)
+    print(colored(f"Using model: {display_model}", "cyan"))
 
     # Initialize conversation history
     conversation = []
@@ -94,9 +116,35 @@ def chat_with_streaming():
             streaming_active = True
             
             if PROVIDER == "ollama":
-                # Use Ollama library for local models
+                # Ensure MODEL is a valid local model; if not, attempt to discover available models
+                try:
+                    # Try to get models from ollama lib or CLI
+                    available = []
+                    if hasattr(ollama, "list_models"):
+                        available = [m.get("name") if isinstance(m, dict) else str(m) for m in ollama.list_models()]
+                    elif hasattr(ollama, "models"):
+                        available = [m.get("name") if isinstance(m, dict) else str(m) for m in ollama.models()]
+                    else:
+                        # fallback to CLI
+                        out = os.popen('ollama list 2>/dev/null || ollama ls 2>/dev/null || ollama models 2>/dev/null').read()
+                        for line in out.splitlines():
+                            token = line.strip().split()[0] if line.strip() else ""
+                            if token and token.upper() not in ("NAME","MODEL","ID","DESCRIPTION"):
+                                available.append(token)
+                except Exception:
+                    available = []
+
+                # Use a local variable so we don't shadow the module-level MODEL
+                selected_model = MODEL
+                if selected_model not in available and available:
+                    # pick first available model and warn the user
+                    old_model = selected_model
+                    selected_model = available[0]
+                    print(colored(f"Warning: model '{old_model}' not found locally; switching to '{selected_model}'", "yellow"))
+                # Use Ollama library for local models (use validated SELECTED_MODEL)
+                model_to_use = globals().get("SELECTED_MODEL", MODEL)
                 stream = ollama.chat(
-                    model=MODEL,
+                    model=model_to_use,
                     messages=conversation,
                     stream=True,
                 )

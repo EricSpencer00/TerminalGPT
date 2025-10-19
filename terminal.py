@@ -1,4 +1,5 @@
 import os
+import re
 import subprocess
 import sys
 from PyQt6.QtWidgets import (
@@ -20,6 +21,47 @@ MAX_RETRIES = 3
 # Set PROVIDER in .env to "openai", "openrouter", or "ollama"
 PROVIDER = os.getenv("PROVIDER", "ollama").lower()
 MODEL = os.getenv("MODEL", "llama3.2")
+
+
+def get_local_ollama_models():
+    """Return a list of available local Ollama models.
+    Try the Python `ollama` library first, then fall back to the `ollama` CLI.
+    """
+    models = []
+    # Try python ollama lib (best-effort; API may vary)
+    try:
+        # Some versions expose `list_models` or `models`; try common names
+        if hasattr(ollama, "list_models"):
+            models = [m["name"] if isinstance(m, dict) and "name" in m else str(m) for m in ollama.list_models()]
+        elif hasattr(ollama, "models"):
+            models = [m["name"] if isinstance(m, dict) and "name" in m else str(m) for m in ollama.models()]
+    except Exception:
+        models = []
+
+    # Fallback: call the `ollama` CLI and try to parse output
+    if not models:
+        cli_cmds = [["ollama", "list"], ["ollama", "ls"], ["ollama", "models"]]
+        for cmd in cli_cmds:
+            try:
+                out = subprocess.check_output(cmd, stderr=subprocess.STDOUT, text=True)
+                # Parse model-like tokens from each non-empty line
+                for line in out.splitlines():
+                    line = line.strip()
+                    if not line:
+                        continue
+                    # first token often is the model name
+                    token = line.split()[0]
+                    # accept tokens with letters, numbers, dots, dashes, slashes, or colons
+                    if re.match(r"^[A-Za-z0-9._\-/:]+$", token):
+                        if token not in models:
+                            models.append(token)
+                if models:
+                    break
+            except Exception:
+                # try next CLI command
+                continue
+
+    return models
 
 def start_terminal():
     """Launches the app in a new terminal window."""
@@ -56,9 +98,26 @@ class CLIApp(QWidget):
         self.api_key_input = QLineEdit()
         self.api_key_input.setEchoMode(QLineEdit.EchoMode.Password)
         layout.addWidget(self.api_key_input)
+
+        # Model selection (populated for Ollama)
+        self.model_label = QLabel("Model:")
+        layout.addWidget(self.model_label)
+        self.model_combo = QComboBox()
+        layout.addWidget(self.model_combo)
         
         # Update visibility based on initial provider
         self.on_provider_changed(PROVIDER)
+        # Populate model list if Ollama selected
+        if PROVIDER == "ollama":
+            models = get_local_ollama_models()
+            if models:
+                self.model_combo.addItems(models)
+                # set an environment/default model if present
+                if MODEL in models:
+                    self.model_combo.setCurrentText(MODEL)
+            else:
+                # fallback to default
+                self.model_combo.addItem(MODEL)
 
         # Start Terminal Button
         self.terminal_button = QPushButton("Launch Terminal")
@@ -86,6 +145,13 @@ class CLIApp(QWidget):
         if provider == "ollama":
             self.api_key_label.hide()
             self.api_key_input.hide()
+            self.model_label.show()
+            self.model_combo.show()
+            # Try to populate models if empty
+            if self.model_combo.count() == 0:
+                models = get_local_ollama_models()
+                if models:
+                    self.model_combo.addItems(models)
         else:
             self.api_key_label.show()
             self.api_key_input.show()
@@ -93,6 +159,8 @@ class CLIApp(QWidget):
                 self.api_key_label.setText("Enter OpenAI API Key:")
             elif provider == "openrouter":
                 self.api_key_label.setText("Enter OpenRouter API Key:")
+            self.model_label.hide()
+            self.model_combo.hide()
 
     def launch_terminal(self):
         provider = self.provider_combo.currentText()
@@ -144,9 +212,17 @@ class CLIApp(QWidget):
         """Interacts with AI to generate a shell command."""
         try:
             if provider == "ollama":
-                # Use Ollama library for local models
+                # Use Ollama library for local models. Prefer model selected in UI.
+                selected_model = MODEL
+                try:
+                    # self may not be available if called statically; safe-guard
+                    selected_model = self.model_combo.currentText() or MODEL
+                except Exception:
+                    selected_model = MODEL
+
+                # Use ollama.chat with the chosen model
                 response = ollama.chat(
-                    model=MODEL,
+                    model=selected_model,
                     messages=messages,
                 )
                 return response['message']['content'].strip()
